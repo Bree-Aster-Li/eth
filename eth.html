@@ -1,0 +1,396 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1"/>
+<title>ETH 四键全能策略计算器（做多/做空/中性/信号）</title>
+<style>
+  body{font-family:system-ui,-apple-system,Segoe UI,Roboto,"Helvetica Neue",Arial;background:#f5f7fa;margin:0;padding:18px;}
+  .card{background:#fff;border-radius:12px;padding:16px;box-shadow:0 6px 20px rgba(0,0,0,0.06);max-width:520px;margin:0 auto;}
+  h1{font-size:18px;margin:0 0 12px;}
+  .row{display:flex;gap:8px;align-items:center;margin-bottom:10px;flex-wrap:wrap}
+  input[type="number"],input[type="text"],select{flex:1;padding:10px;border:1px solid #e6e9ee;border-radius:8px;font-size:16px;}
+  button{padding:10px 12px;border:0;border-radius:8px;background:#2d8cff;color:#fff;font-weight:600;cursor:pointer;}
+  .btn-ghost{background:#eef5ff;color:#2d8cff;border:1px solid #d6e8ff;}
+  .quick{display:flex;gap:8px;margin-bottom:8px;}
+  .result{background:#f8fbff;padding:12px;border-radius:8px;margin-top:10px;}
+  .small{font-size:13px;color:#666;}
+  .actions{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;}
+  canvas{margin-top:8px;border:1px solid #eee;border-radius:8px;cursor:crosshair;}
+  #tooltip{position:absolute;background:rgba(0,0,0,.75);color:#fff;padding:4px 6px;border-radius:4px;font-size:12px;pointer-events:none;display:none;white-space:nowrap}
+  @media (max-width:420px){body{padding:12px}.card{padding:14px}}
+</style>
+</head>
+<body>
+<div class="card" role="main">
+  <h1>ETH 四键全能策略计算器（做多 / 做空 / 中性 / 信号）</h1>
+
+  <div class="row">
+    <input id="price" type="number" step="0.01" placeholder="输入当前价格（例如 4442）" />
+    <button id="fetch" type="button" class="btn-ghost">自动取价（OKX）</button>
+  </div>
+
+  <div class="quick small">快捷百分比：
+    <button id="p5" type="button" class="btn-ghost">±5%</button>
+    <button id="p10" type="button" class="btn-ghost">±10%</button>
+    <input id="pct" type="number" step="0.1" placeholder="自定义 %" style="width:100px;margin-left:8px"/>
+  </div>
+
+  <div class="row">
+    <button id="calc" type="button">计算区间</button>
+    <button id="copy" type="button" class="btn-ghost">复制结果</button>
+    <button id="save" type="button" class="btn-ghost">保存本地</button>
+  </div>
+
+  <!-- 波动推荐 -->
+  <div style="margin-top:8px;padding:8px;border-radius:8px;background:#fff;">
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:6px;">
+      <div class="small">历史波动推荐 %：</div>
+      <input id="lookback" type="number" value="15" style="width:70px"/> <div class="small">分钟</div>
+      <div class="small">放大：</div>
+      <input id="factor" type="number" step="0.1" value="2" style="width:60px"/>
+      <button id="autoPct" type="button" class="btn-ghost">自动推荐 %</button>
+    </div>
+    <div class="small">推荐 pct：<strong id="recommended">-</strong>%</div>
+  </div>
+
+  <!-- 预测走势 -->
+  <div class="result" style="background:#fff7e8">
+    <div class="small">📈 短周期预测（仅供参考）</div>
+    <div class="small">涨跌概率：<span id="probUp">-</span>% / <span id="probDown">-</span>%</div>
+    <div class="small">目标价：<strong id="targetPrice">-</strong>　偏置：<span id="bias">-</span>%</div>
+    <div style="position:relative;display:inline-block;width:100%">
+      <canvas id="miniChart" width="520" height="120"></canvas>
+      <div id="tooltip"></div>
+    </div>
+  </div>
+
+  <!-- 四大策略按钮 -->
+  <div class="row" style="margin-top:10px;flex-wrap:wrap">
+    <button id="aiLong"  type="button" style="background:#00c087;color:#fff">🔥 一键最优-做多</button>
+    <button id="aiShort" type="button" style="background:#e02d2d;color:#fff">❄️ 一键最优-做空</button>
+    <button id="aiNeut"  type="button" style="background:#7d7d7d;color:#fff">⚖️ 一键最优-中性</button>
+    <button id="aiCust"  type="button" style="background:#2d8cff;color:#fff">📡 自定义信号策略</button>
+  </div>
+  <span id="aiStatus" class="small" style="margin-left:8px;color:#666">就绪</span>
+
+  <!-- 通用结果区 -->
+  <div id="aiResult" class="result" style="display:none;background:#e7fff4">
+    <div class="small">方向：<span id="aiSide">-</span></div>
+    <div class="small">区间：<span id="aiRange">-</span></div>
+    <div class="small">网格数：<span id="aiGrids">-</span>　杠杆：<span id="aiLever">-</span>×</div>
+    <div class="small">开始条件：<span id="aiEntry">-</span></div>
+    <div class="small">停止条件：<span id="aiExit">-</span></div>
+    <div class="small">止损价：<span id="aiSL">-</span>　止盈价：<span id="aiTP">-</span></div>
+    <div class="actions">
+      <button id="aiCopy" class="btn-ghost">复制参数</button>
+      <button id="aiCode" class="btn-ghost">生成 API 代码</button>
+    </div>
+  </div>
+
+  <!-- 自定义弹层 -->
+  <div id="custBox" class="result" style="display:none;background:#fef5e7">
+    <div class="small">开始触发：
+      <select id="entryType">
+        <option value="price">价格触发</option>
+        <option value="rsi">RSI-14</option>
+        <option value="tv">TradingView 信号</option>
+      </select>
+      <input id="entryVal" type="text" placeholder="例：42000 或 30 或 webhook" style="width:120px;margin-left:6px"/>
+    </div>
+    <div class="small">停止触发：
+      <select id="exitType">
+        <option value="price">价格触发</option>
+        <option value="rsi">RSI-14</option>
+        <option value="tv">TradingView 信号</option>
+      </select>
+      <input id="exitVal" type="text" placeholder="例：45000 或 70 或 webhook" style="width:120px;margin-left:6px"/>
+    </div>
+    <div class="small">止损%：<input id="slPct" type="number" value="2" style="width:60px"/>　
+      止盈%：<input id="tpPct" type="number" value="5" style="width:60px"/>
+    </div>
+    <button id="custGo" type="button" class="btn-ghost" style="margin-top:6px">开始计算</button>
+  </div>
+
+  <!-- 普通区间结果 -->
+  <div class="result" id="result">
+    <div class="small">下限：<span id="lower">-</span></div>
+    <div class="small">当前：<span id="cur">-</span></div>
+    <div class="small">上限：<span id="upper">-</span></div>
+    <div class="small">pct：<span id="showPct">-</span>%</div>
+    <div class="small">差值下：<span id="diffL">-</span>，差值上：<span id="diffU">-</span></div>
+  </div>
+
+  <div class="small" style="margin-top:10px;color:#888">
+    提示：将本页添加到主屏即可像 App 一样使用；鼠标放在走势图上可查看价格。
+  </div>
+</div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  const priceEl      = document.getElementById('price');
+  const pctEl        = document.getElementById('pct');
+  const lowerEl      = document.getElementById('lower');
+  const upperEl      = document.getElementById('upper');
+  const curEl        = document.getElementById('cur');
+  const showPctEl    = document.getElementById('showPct');
+  const diffLEl      = document.getElementById('diffL');
+  const diffUEl      = document.getElementById('diffU');
+  const recommendedEl= document.getElementById('recommended');
+  const lookbackEl   = document.getElementById('lookback');
+  const factorEl     = document.getElementById('factor');
+  const showNEl      = document.getElementById('showN');
+
+  function calc(price, pct){
+    const lower = price * (1 - pct/100);
+    const upper = price * (1 + pct/100);
+    return {
+      price: Number(price.toFixed(2)),
+      pct: Number(pct),
+      lower: Number(lower.toFixed(2)),
+      upper: Number(upper.toFixed(2)),
+      diffL: Number((price - lower).toFixed(2)),
+      diffU: Number((upper - price).toFixed(2))
+    };
+  }
+  function render(res){
+    lowerEl.textContent = res.lower;
+    upperEl.textContent = res.upper;
+    curEl.textContent   = res.price;
+    showPctEl.textContent=res.pct;
+    diffLEl.textContent = res.diffL;
+    diffUEl.textContent = res.diffU;
+  }
+
+  /* ===== 预测&画图 ===== */
+  const probUpEl   = document.getElementById('probUp');
+  const probDownEl = document.getElementById('probDown');
+  const targetEl   = document.getElementById('targetPrice');
+  const biasEl     = document.getElementById('bias');
+  function naiveBayes(closes){
+    const ups = [];
+    for(let i=1;i<closes.length;i++) ups.push(closes[i]>closes[i-1]?1:0);
+    const upCnt = ups.reduce((a,b)=>a+b,0);
+    return { probUp: Math.round(upCnt/ups.length*100), probDown: Math.round((1-upCnt/ups.length)*100) };
+  }
+  function linearTarget(closes){
+    const k=5, ys=closes.slice(-k), xs=Array.from({length:k},(_,i)=>i);
+    const xBar=xs.reduce((a,b)=>a+b)/k, yBar=ys.reduce((a,b)=>a+b)/k;
+    const slope=xs.reduce((sum,x,i)=>sum+(x-xBar)*(ys[i]-yBar),0)/xs.reduce((sum,x)=>sum+(x-xBar)**2,0);
+    return yBar + slope*(k-xBar);
+  }
+  let cacheCloses = [];
+  async function predict(){
+    const N=15; let closes;
+    try{ closes=(await fetchKlinesOKX(N)).map(k=>parseFloat(k[4])); }
+    catch{ closes=(await fetchKlinesBinance(N)).map(k=>parseFloat(k[4])); }
+    const {probUp,probDown}=naiveBayes(closes);
+    const target=linearTarget(closes);
+    probUpEl.textContent=probUp; probDownEl.textContent=probDown;
+    targetEl.textContent=target.toFixed(2);
+    const biasPct=(target-closes[closes.length-1])/closes[closes.length-1]*100;
+    biasEl.textContent=biasPct.toFixed(2);
+    cacheCloses = closes;
+    drawMini(closes); return {target,biasPct};
+  }
+  function drawMini(closes){
+    const cv=document.getElementById('miniChart'), ctx=cv.getContext('2d');
+    ctx.clearRect(0,0,cv.width,cv.height);
+    const min=Math.min(...closes), max=Math.max(...closes);
+    if(max===min)return;
+    const xStep=cv.width/(closes.length-1);
+    ctx.beginPath();
+    closes.forEach((c,i)=>{
+      const x=i*xStep, y=cv.height-((c-min)/(max-min))*cv.height*0.9-5;
+      i===0?ctx.moveTo(x,y):ctx.lineTo(x,y);
+    });
+    ctx.strokeStyle='#2d8cff'; ctx.lineWidth=2; ctx.stroke();
+  }
+
+  /* ===== 鼠标价格 ===== */
+  const canvas=document.getElementById('miniChart'), tooltip=document.getElementById('tooltip');
+  canvas.addEventListener('mousemove',(e)=>{
+    if(!cacheCloses.length)return;
+    const rect=canvas.getBoundingClientRect(), x=e.clientX-rect.left;
+    const idx=Math.round(x/(canvas.width/(cacheCloses.length-1)));
+    if(idx<0||idx>=cacheCloses.length)return;
+    const price=cacheCloses[idx];
+    tooltip.textContent=`价格: ${price.toFixed(2)}`;
+    tooltip.style.left=(x+10)+'px'; tooltip.style.top=(e.clientY-rect.top-20)+'px'; tooltip.style.display='block';
+  });
+  canvas.addEventListener('mouseleave',()=>tooltip.style.display='none');
+
+  /* ===== 四大策略 ===== */
+  const aiLongBtn  = document.getElementById('aiLong');
+  const aiShortBtn = document.getElementById('aiShort');
+  const aiNeutBtn  = document.getElementById('aiNeut');
+  const aiCustBtn  = document.getElementById('aiCust');
+  const aiStatus   = document.getElementById('aiStatus');
+  const aiResult   = document.getElementById('aiResult');
+  const aiSide     = document.getElementById('aiSide');
+  const aiRange    = document.getElementById('aiRange');
+  const aiGrids    = document.getElementById('aiGrids');
+  const aiLever    = document.getElementById('aiLever');
+  const aiEntry    = document.getElementById('aiEntry');
+  const aiExit     = document.getElementById('aiExit');
+  const aiSL       = document.getElementById('aiSL');
+  const aiTP       = document.getElementById('aiTP');
+  const aiCopyBtn  = document.getElementById('aiCopy');
+  const aiCodeBtn  = document.getElementById('aiCode');
+
+  function score(apy,mdd,fee){ return apy/(mdd+fee+0.1); }
+  function estimate(price,pct,grids,lever){
+    const upper=price*(1+pct/100), lower=price*(1-pct/100), gridSize=(upper-lower)/grids;
+    const dayTurn=(24*60)/15, profitPerTurn=gridSize/price*0.7, dayReturn=profitPerTurn*dayTurn;
+    const fee=0.0005*lever*dayTurn*2, apy=(dayReturn-fee)*lever*365*100, mdd=pct/lever;
+    return {apy:Math.max(apy,0), mdd:Math.max(mdd,0.5), fee};
+  }
+  async function calcBest(side,entryType,entryVal,exitType,exitVal,slPct,tpPct){
+    aiStatus.textContent='正在取价/预测...';
+    const current=await fetchPriceOKX();
+    const {target,biasPct}=await predict();
+    const price=target;
+    aiStatus.textContent='正在枚举...';
+    let best=null, bestScore=-Infinity;
+    const leverRange=side==='neutral'?[1,2,3]:[2,3,5];
+    for(let pct=2;pct<=12;pct+=0.5){
+      for(let grids=10;grids<=100;grids+=5){
+        for(const lever of leverRange){
+          const {apy,mdd,fee}=estimate(price,pct,grids,lever);
+          const s=score(apy,mdd,fee);
+          if(s>bestScore){bestScore=s; best={pct,grids,lever,apy,mdd};}
+        }
+      }
+    }
+    const lower=(price*(1-best.pct/100)).toFixed(2), upper=(price*(1+best.pct/100)).toFixed(2);
+    const slPrice=(price*(1-slPct/100)).toFixed(2), tpPrice=(price*(1+tpPct/100)).toFixed(2);
+    aiSide.textContent=side==='long'?'做多':side==='short'?'做空':'中性网格';
+    aiRange.textContent=`${lower} - ${upper}`;
+    aiGrids.textContent=best.grids; aiLever.textContent=best.lever;
+    aiEntry.textContent=entryType==='price'?`价格≥${entryVal}`:entryType==='rsi'?`RSI-14≤${entryVal}`:`TV信号:${entryVal}`;
+    aiExit.textContent=exitType==='price'?`价格≥${exitVal}`:exitType==='rsi'?`RSI-14≥${exitVal}`:`TV信号:${exitVal}`;
+    aiSL.textContent=slPrice; aiTP.textContent=tpPrice;
+    aiResult.style.display='block'; aiStatus.textContent='完成';
+    pctEl.value=best.pct.toFixed(1); render(calc(price,best.pct));
+  }
+
+  aiLongBtn.addEventListener('click', ()=>calcBest('long','price',0,'price',999999,2,5));
+  aiShortBtn.addEventListener('click',()=>calcBest('short','price',999999,'price',0,2,5));
+  aiNeutBtn.addEventListener('click', ()=>calcBest('neutral','price',0,'price',999999,2,5));
+  aiCustBtn.addEventListener('click',()=>document.getElementById('custBox').style.display='block');
+  document.getElementById('custGo').addEventListener('click',async()=>{
+    const entryType=document.getElementById('entryType').value;
+    const entryVal=document.getElementById('entryVal').value;
+    const exitType=document.getElementById('exitType').value;
+    const exitVal=document.getElementById('exitVal').value;
+    const slPct=parseFloat(document.getElementById('slPct').value)||2;
+    const tpPct=parseFloat(document.getElementById('tpPct').value)||5;
+    if(!entryVal||!exitVal){alert('请填写触发值');return;}
+    await calcBest('custom',entryType,entryVal,exitType,exitVal,slPct,tpPct);
+    document.getElementById('custBox').style.display='none';
+  });
+
+  document.getElementById('aiCopy').addEventListener('click',()=>{
+    const text=`方向:${aiSide.textContent} 区间:${aiRange.textContent} 网格:${aiGrids.textContent} 杠杆:${aiLever.textContent}× 开始:${aiEntry.textContent} 停止:${aiExit.textContent} 止损:${aiSL.textContent} 止盈:${aiTP.textContent}`;
+    copyText(text);
+  });
+  document.getElementById('aiCode').addEventListener('click',()=>{
+    const [low,up]=aiRange.textContent.split(' - ');
+    const code=`# OKX 信号策略模板（Python）
+# 方向: ${aiSide.textContent}
+# 开始条件: ${aiEntry.textContent}
+# 停止条件: ${aiExit.textContent}
+# 止损: ${aiSL.textContent}  止盈: ${aiTP.textContent}
+import okx.Trade as Trade
+apikey = '你的API'
+secret = '你的SECRET'
+passphrase = '你的PASS'
+flag = '0'
+trade = Trade.TradeAPI(apikey, secret, passphrase, False, flag)
+symbol = 'ETH-USDT-SWAP'
+grid_cnt = ${aiGrids.textContent}
+low = ${low}
+high = ${up}
+lever = ${aiLever.textContent}
+# 开始/停止逻辑请根据触发条件自行实现
+`;
+    copyText(code);
+  });
+  function copyText(t){
+    try{if(navigator.clipboard){navigator.clipboard.writeText(t);alert('已复制');return;}}catch{}
+    const ta=document.createElement('textarea');ta.value=t;document.body.appendChild(ta);ta.select();document.execCommand('copy');document.body.removeChild(ta);alert('已复制（降级）');
+  }
+
+  /* ===== 原功能绑定 ===== */
+  document.getElementById('p5').onclick=()=>pctEl.value=5;
+  document.getElementById('p10').onclick=()=>pctEl.value=10;
+  document.getElementById('calc').onclick=()=>{
+    const p=parseFloat(priceEl.value), pct=parseFloat(pctEl.value);
+    if(!p||isNaN(p)||!pct||isNaN(pct)){alert('请输入有效价格与百分比');return;}
+    render(calc(p,pct));
+  };
+  document.getElementById('copy').onclick=async()=>{
+    if(curEl.textContent==='-'){alert('请先计算');return;}
+    const text=`下限:${lowerEl.textContent}\n当前:${curEl.textContent}\n上限:${upperEl.textContent}\npct:${showPctEl.textContent}%`;
+    copyText(text);
+  };
+  document.getElementById('save').onclick=()=>{
+    if(curEl.textContent==='-'){alert('请先计算');return;}
+    const hist=JSON.parse(localStorage.getItem('range_hist')||'[]');
+    hist.unshift({price:curEl.textContent,pct:showPctEl.textContent,lower:lowerEl.textContent,upper:upperEl.textContent,ts:Date.now()});
+    localStorage.setItem('range_hist',JSON.stringify(hist.slice(0,30))); alert('已保存本地');
+  };
+  document.getElementById('autoPct').onclick=async()=>{
+    const N=Math.max(3,parseInt(lookbackEl.value||15,10)),factor=Math.max(0.1,parseFloat(factorEl.value||2));
+    showNEl.textContent=N; recommendedEl.textContent='计算中...';
+    try{
+      let closes; try{ closes=(await fetchKlinesOKX(N)).map(k=>parseFloat(k[4]));}catch{closes=(await fetchKlinesBinance(N)).map(k=>parseFloat(k[4]));}
+      if(!closes||closes.length<3)throw new Error('K线不足');
+      const mean=closes.reduce((a,b)=>a+b)/closes.length;
+      const std=Math.sqrt(closes.reduce((s,v)=>s+Math.pow(v-mean,2),0)/closes.length);
+      const volPct=(std/mean)*100; let rec=volPct*factor;
+      rec=Math.max(2,Math.min(12,rec)); rec=Math.round(rec*10)/10;
+      recommendedEl.textContent=rec; pctEl.value=rec;
+      const priceVal=parseFloat(priceEl.value); if(!isNaN(priceVal)&&priceVal>0) render(calc(priceVal,rec));
+    }catch(e){recommendedEl.textContent='-'; alert('自动推荐失败：'+e.message);}
+  };
+  document.getElementById('fetch').onclick=async()=>{
+    try{
+      const p=await fetchPriceOKX();
+      if(p&&!isNaN(p)){priceEl.value=p.toFixed(2); curEl.textContent=p.toFixed(2); const pct=parseFloat(pctEl.value)||5; render(calc(p,pct));}
+      else alert('取价异常');
+    }catch(e){alert('取价失败：'+e.message);}
+  };
+  priceEl.addEventListener('keydown',e=>{if(e.key==='Enter')document.getElementById('calc').click();});
+  pctEl.addEventListener('keydown',e=>{if(e.key==='Enter')document.getElementById('calc').click();});
+
+  /* ===== 公用行情函数 ===== */
+  async function fetchPriceOKX(){
+    const okxTicker='https://www.okx.com/api/v5/market/ticker?instId=ETH-USDT-SWAP';
+    const binanceTicker='https://api.binance.com/api/v3/ticker/price?symbol=ETHUSDT';
+    try{
+      const resp=await fetch(okxTicker), data=await resp.json();
+      if(data&&data.code==='0'&&Array.isArray(data.data)&&data.data.length>0&&data.data[0].last) return parseFloat(data.data[0].last);
+      throw new Error('OKX ticker 格式异常');
+    }catch{
+      const resp2=await fetch(binanceTicker), data2=await resp2.json();
+      if(data2&&data2.price) return parseFloat(data2.price);
+      throw new Error('Binance ticker 失败');
+    }
+  }
+  async function fetchKlinesOKX(N){
+    const url=`https://www.okx.com/api/v5/market/candles?instId=ETH-USDT-SWAP&bar=1m&limit=${N}`;
+    const resp=await fetch(url), data=await resp.json();
+    if(data&&data.code==='0'&&Array.isArray(data.data)&&data.data.length>0) return data.data;
+    throw new Error('OKX K线异常');
+  }
+  async function fetchKlinesBinance(N){
+    const url=`https://api.binance.com/api/v3/klines?symbol=ETHUSDT&interval=1m&limit=${N}`;
+    const resp=await fetch(url), data=await resp.json();
+    if(Array.isArray(data)&&data.length>0) return data;
+    throw new Error('Binance K线异常');
+  }
+});
+</script>
+</body>
+</html>
